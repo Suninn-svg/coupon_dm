@@ -1,0 +1,26 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# DuckDB write-ahead log (giữ warehouse/coupon_dw.duckdb được commit lên GitHub cho Streamlit Cloud)
+warehouse/*.duckdb.wal
+
+# IDE & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*.docx
+~$*.xlsx
+
+# CatBoost temporary info
+catboost_info/
