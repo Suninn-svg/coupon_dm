@@ -30,9 +30,9 @@ in-vehicle-coupon-recommendation.xlsx (12.684 dòng)
            │
            └──> NHÁNH DATA WAREHOUSE & DASHBOARD (giữ giá trị chữ dễ đọc, không One-Hot/scale)
                    ├──> [12_build_warehouse.py] Nạp Star Schema (warehouse/sql/*.sql) -> DuckDB / PostgreSQL
-                   ├──> [scripts/test_warehouse.py] Kiểm thử toàn vẹn số dòng, FK, accepted rate
-                   ├──> [dashboard/app.py] Streamlit Dashboard 6 trang (đọc 100% từ DW)
-                   └──> [05_generate_word_report.py] Báo cáo Word hoàn chỉnh (.docx)
+                   ├──> [scripts/test_warehouse.py] Kiểm thử toàn vẹn số dòng, 6 khóa ngoại FK, accepted rate
+                   ├──> [scripts/test_erd.py] Kiểm thử tự sinh sơ đồ ER Diagram từ DuckDB
+                   └──> [dashboard/app.py] Streamlit Dashboard 7 trang (đọc 100% từ DW + ERD tự sinh)
 ```
 
 ---
@@ -74,7 +74,7 @@ python scripts/smoke_test.py
 python 11_export_oof_predictions.py
 python 12_build_warehouse.py
 python scripts/test_warehouse.py
-python 05_generate_word_report.py
+python scripts/test_erd.py
 ```
 
 ---
@@ -104,18 +104,22 @@ Toàn bộ giao diện phân tích Data Warehouse và dự đoán (nhập tay 22
 ```powershell
 streamlit run dashboard/app.py
 ```
-Gồm 6 trang:
+Gồm 7 trang:
 1. **Tổng quan** (KPIs + cắt theo coupon, thời hạn, khoảng cách, giờ, thời tiết)
 2. **Hồ sơ người dùng** (theo tuổi, thu nhập, nghề nghiệp & cụm `dm_cluster`)
 3. **Chất lượng dữ liệu** (trước/sau tiền xử lý từ `stg_coupon_raw`, `core_coupon_clean`, `dq_*`)
 4. **Hiệu quả mô hình** (Random vs Group Split kèm `std`, Overfit Gap, Feature Importance, Ngưỡng, `v_calibration`)
 5. **Luật và Cụm** (top luật `Y=1`/`Y=0` kèm diễn giải tự động)
 6. **Dự đoán (Nhập tay & CSV)** — nhập tay 22 thông số theo `model_schema.json` (kèm 3 mẫu chọn nhanh, ngưỡng mặc định `0.50`) và tải file `.csv` dự đoán hàng loạt (tự tính Accuracy/Precision/Recall/F1/ROC-AUC + Confusion Matrix nếu file có cột `Y`, kèm nút tải CSV mẫu & tải kết quả).
+7. **Sơ đồ Data Warehouse (ER Diagram)** — tự sinh đồ thị Star Schema từ `information_schema.columns` và `duckdb_constraints()` bằng `warehouse/erd.py` (6 khóa ngoại thật), cho phép chọn thêm bảng mở rộng, xem bảng mô tả số dòng/PK/FK và tải mã `.dot`.
 
 ---
 
 ## 6. Tài liệu & Tóm tắt Quá trình
+*(Tài liệu báo cáo Word và PowerPoint được biên soạn tách biệt ngoài pipeline kỹ thuật và lưu sẵn trong thư mục `docs/`.)*
 - Mục lục tóm tắt từng bước: `step_summaries/00_INDEX.md`
 - Báo cáo Word hoàn chỉnh: `docs/Bao_Cao_Do_An_Khai_Thac_Du_Lieu.docx`
+- Bài trình chiếu PowerPoint: `docs/Bao_Cao_Do_An_Khai_Thac_Du_Lieu.pptx`
+- Sơ đồ Star Schema dạng DOT: `docs/star_schema.dot`
 - Báo cáo Markdown chi tiết: `docs/QUA_TRINH_THUC_HIEN.md`
 - Bản sao baseline đối chiếu hồi quy: `outputs/baseline_before_refactor/`

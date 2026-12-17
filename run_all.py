@@ -1,9 +1,12 @@
 """Script điều phối chạy trọn bộ quy trình Đồ án Khai thác Dữ liệu (GĐ8).
 
-Thứ tự chuẩn:
+Thứ tự chuẩn (14 bước xử lý dữ liệu, ML và Data Warehouse):
 00_clean_common → 01 → 02 → 03 → 04 → 06 → 07 → 08 → 09 → 10 → smoke_test
-→ 11_export_oof_predictions → 12_build_warehouse → scripts/test_warehouse → 05_generate_word_report
+→ 11_export_oof_predictions → 12_build_warehouse → scripts/test_warehouse
 (13_rule_features_experiment chỉ chạy khi config.USE_RULE_FEATURES = True).
+
+Lưu ý: Tài liệu báo cáo (.docx, .pptx) được quản lý và biên soạn tách biệt ngoài
+pipeline kỹ thuật, sau đó đặt bản hoàn chỉnh vào thư mục docs/.
 
 Dừng ngay và báo lỗi rõ ràng kèm mã lỗi nếu bất kỳ bước nào thất bại.
 """
@@ -31,7 +34,6 @@ def build_steps() -> list[tuple[str, str]]:
         ("11 (GĐ4): Xuất dự đoán Out-of-Fold (GroupKFold 5-fold)", "11_export_oof_predictions.py"),
         ("12 (GĐ5): Xây dựng Data Warehouse (DuckDB / PostgreSQL)", "12_build_warehouse.py"),
         ("DW Test: Kiểm thử toàn vẹn Data Warehouse", "scripts/test_warehouse.py"),
-        ("05 (E): Xuất báo cáo Word (.docx) hoàn chỉnh", "05_generate_word_report.py"),
     ]
     if config.USE_RULE_FEATURES:
         # Chạy thực nghiệm GĐ3 ngay sau bước 08 nếu cờ USE_RULE_FEATURES được bật True

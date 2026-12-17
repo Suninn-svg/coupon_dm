@@ -51,6 +51,11 @@ from warehouse.db import (
     get_warehouse_url,
 )
 from warehouse.erd import build_dot, describe_tables, get_relations_info, list_tables
+from warehouse.sql_runner import (
+    SAMPLE_QUERIES,
+    list_schema_catalog,
+    run_readonly_query,
+)
 
 st.set_page_config(
     page_title="Coupon Predictor — Streamlit Dashboard",
@@ -983,14 +988,112 @@ def page_predict() -> None:
 # ======================================================================
 # TRANG 7: SƠ ĐỒ DATA WAREHOUSE (ER DIAGRAM TỰ SINH TỪ DUCKDB)
 # ======================================================================
+def _render_sql_query_tab(conn) -> None:
+    """Tab 2 của Trang 7: Ô gõ lệnh SQL chỉ đọc (read-only) trực tiếp trên Data Warehouse."""
+    st.caption(
+        "Chế độ **chỉ đọc (`read-only`)**: cho phép `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `EXPLAIN`, `SUMMARIZE` "
+        "trên cùng kết nối DuckDB dùng chung. Mọi lệnh sửa/xóa dữ liệu hoặc đọc tệp ngoài đều bị chặn tự động."
+    )
+
+    sample_names = list(SAMPLE_QUERIES.keys())
+    if "dw_sql_query" not in st.session_state:
+        st.session_state["dw_sql_query"] = SAMPLE_QUERIES[sample_names[0]]
+
+    c_sample, c_load = st.columns([3.4, 1.0])
+    with c_sample:
+        chosen_sample = st.selectbox(
+            "Chọn nhanh câu truy vấn mẫu:",
+            options=sample_names,
+            key="dw_sql_sample_select",
+        )
+    with c_load:
+        st.write("")
+        if st.button("Nạp câu mẫu", width="stretch"):
+            st.session_state["dw_sql_query"] = SAMPLE_QUERIES[chosen_sample]
+
+    with st.expander("Tra cứu nhanh danh sách bảng, View & tên cột trong Data Warehouse"):
+        try:
+            catalog_df = list_schema_catalog(conn)
+            st.dataframe(catalog_df, width="stretch", hide_index=True)
+        except Exception as exc:
+            st.warning(f"Không thể đọc danh mục lược đồ: {exc}")
+
+    sql_input = st.text_area(
+        "Nhập câu lệnh SQL (DuckDB / ANSI SQL):",
+        key="dw_sql_query",
+        height=190,
+        placeholder="SELECT * FROM v_offer_wide LIMIT 20;",
+    )
+
+    c_limit, c_btn, _ = st.columns([1.2, 1.2, 2.6])
+    with c_limit:
+        max_rows = st.selectbox(
+            "Giới hạn dòng hiển thị",
+            options=[100, 500, 1000, 5000],
+            index=1,
+            key="dw_sql_max_rows",
+        )
+    with c_btn:
+        st.write("")
+        run_clicked = st.button("Chạy truy vấn SQL", type="primary", width="stretch")
+
+    if run_clicked:
+        try:
+            df_res, n_rows, truncated, elapsed_ms = run_readonly_query(
+                conn, sql_input, max_rows=int(max_rows)
+            )
+            st.session_state["dw_sql_last_result"] = {
+                "df": df_res,
+                "n_rows": n_rows,
+                "truncated": truncated,
+                "elapsed_ms": elapsed_ms,
+                "max_rows": int(max_rows),
+                "error": None,
+            }
+        except ValueError as exc:
+            st.session_state["dw_sql_last_result"] = {"error": f"Truy vấn bị từ chối: {exc}"}
+        except Exception as exc:
+            st.session_state["dw_sql_last_result"] = {"error": f"Lỗi cú pháp hoặc thực thi SQL: {exc}"}
+
+    last = st.session_state.get("dw_sql_last_result")
+    if not last:
+        st.info("Chọn một câu mẫu hoặc tự nhập câu lệnh `SELECT ...` ở trên rồi nhấn **Chạy truy vấn SQL**.")
+        return
+
+    if last.get("error"):
+        st.error(last["error"])
+        return
+
+    df_out: pd.DataFrame = last["df"]
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Số dòng trả về", f"{last['n_rows']:,}" + ("+" if last["truncated"] else ""))
+    m2.metric("Số cột", f"{len(df_out.columns)}")
+    m3.metric("Thời gian thực thi", f"{last['elapsed_ms']:.1f} ms")
+
+    if last["truncated"]:
+        st.warning(
+            f"Kết quả nhiều hơn **{last['max_rows']:,} dòng** — bảng đang hiển thị tối đa {last['max_rows']:,} dòng đầu tiên. "
+            "Hãy thêm `LIMIT` hoặc `WHERE` để lọc gọn hơn."
+        )
+
+    st.dataframe(df_out, width="stretch", hide_index=True)
+
+    csv_bytes = df_out.to_csv(index=False).encode("utf-8-sig")
+    st.download_button(
+        "Tải kết quả truy vấn (.csv)",
+        data=csv_bytes,
+        file_name="warehouse_query_result.csv",
+        mime="text/csv",
+    )
+
+
 def page_warehouse_erd() -> None:
-    st.title("7. Sơ đồ Data Warehouse (Star Schema ER Diagram)")
+    st.title("7. Sơ đồ Data Warehouse & Truy vấn SQL")
     st.markdown(
-        "Sơ đồ dưới đây được **tự sinh trực tiếp từ cấu trúc bảng và ràng buộc khóa trong DuckDB** (không vẽ tay). "
+        "Sơ đồ được **tự sinh trực tiếp từ cấu trúc bảng và ràng buộc khóa trong DuckDB** (không vẽ tay), "
+        "đi kèm tab **Truy vấn SQL (Chỉ đọc)** để tra cứu trực tiếp dữ liệu trong kho. "
         "Bảng trung tâm **`fact_coupon_offer`** lưu mỗi dòng tương ứng một lần gợi ý mã giảm giá, nối tới các bảng chiều "
-        "**`dim_user_profile`**, **`dim_context`**, **`dim_coupon`** (và có thể mở rộng thêm `fact_prediction`, `model_run`, `dm_*`, `dq_*`, `ml_*`). "
-        "Ký hiệu **🔑** = khóa chính (Primary Key), **🔗** = khóa ngoại (Foreign Key); tiêu đề màu **xanh ngọc (`#2A9D8F`)** là bảng `fact_`, "
-        "**cam (`#E76F51`)** là bảng `dim_`, và **xám** là các bảng phụ trợ khác."
+        "**`dim_user_profile`**, **`dim_context`**, **`dim_coupon`** (và có thể mở rộng thêm `fact_prediction`, `model_run`, `dm_*`, `dq_*`, `ml_*`)."
     )
 
     db_path = get_duckdb_path()
@@ -1019,51 +1122,60 @@ def page_warehouse_erd() -> None:
         st.warning(f"File DuckDB tại `{db_path}` hiện không chứa bảng nào trong schema `main`.")
         return
 
-    default_star = [
-        t
-        for t in ["fact_coupon_offer", "dim_user_profile", "dim_context", "dim_coupon"]
-        if t in all_tables
-    ]
-    if not default_star:
-        default_star = [t for t in all_tables if t.startswith(("fact_", "dim_"))] or all_tables[:4]
+    tab_erd, tab_sql = st.tabs(["Sơ đồ Star Schema (ER Diagram)", "Truy vấn SQL (Chỉ đọc)"])
 
-    c_sel, c_opt = st.columns([3.2, 1.0])
-    with c_sel:
-        selected_tables = st.multiselect(
-            "Chọn các bảng hiển thị trong sơ đồ (mặc định Star Schema chính):",
-            options=all_tables,
-            default=default_star,
+    with tab_erd:
+        st.caption(
+            "Ký hiệu **🔑** = khóa chính (Primary Key), **🔗** = khóa ngoại (Foreign Key); tiêu đề màu **xanh ngọc (`#2A9D8F`)** "
+            "là bảng `fact_`, **cam (`#E76F51`)** là bảng `dim_`, và **xám** là các bảng phụ trợ khác."
         )
-    with c_opt:
-        st.write("")
-        show_types = st.checkbox("Hiển thị kiểu dữ liệu", value=True)
+        default_star = [
+            t
+            for t in ["fact_coupon_offer", "dim_user_profile", "dim_context", "dim_coupon"]
+            if t in all_tables
+        ]
+        if not default_star:
+            default_star = [t for t in all_tables if t.startswith(("fact_", "dim_"))] or all_tables[:4]
 
-    if not selected_tables:
-        st.warning("Hãy chọn ít nhất một bảng để vẽ sơ đồ ER.")
-        return
+        c_sel, c_opt = st.columns([3.2, 1.0])
+        with c_sel:
+            selected_tables = st.multiselect(
+                "Chọn các bảng hiển thị trong sơ đồ (mặc định Star Schema chính):",
+                options=all_tables,
+                default=default_star,
+            )
+        with c_opt:
+            st.write("")
+            show_types = st.checkbox("Hiển thị kiểu dữ liệu", value=True)
 
-    dot_code = build_dot(conn, tables=selected_tables, show_types=show_types)
-    rels, is_inferred = get_relations_info(conn, tables=selected_tables)
+        if not selected_tables:
+            st.warning("Hãy chọn ít nhất một bảng để vẽ sơ đồ ER.")
+        else:
+            dot_code = build_dot(conn, tables=selected_tables, show_types=show_types)
+            rels, is_inferred = get_relations_info(conn, tables=selected_tables)
 
-    if is_inferred:
-        st.info("Ghi chú: CSDL không khai báo khóa ngoại cho nhóm bảng đã chọn — các mũi tên đang được **suy ra theo tên cột**.")
-    else:
-        st.caption(f"Đang hiển thị {len(selected_tables)} bảng và {len(rels)} quan hệ khóa ngoại thật từ `duckdb_constraints()`.")
+            if is_inferred:
+                st.info("Ghi chú: CSDL không khai báo khóa ngoại cho nhóm bảng đã chọn — các mũi tên đang được **suy ra theo tên cột**.")
+            else:
+                st.caption(f"Đang hiển thị {len(selected_tables)} bảng và {len(rels)} quan hệ khóa ngoại thật từ `duckdb_constraints()`.")
 
-    st.graphviz_chart(dot_code, use_container_width=True)
+            st.graphviz_chart(dot_code, use_container_width=True)
 
-    st.subheader("Bảng mô tả chi tiết cấu trúc & số dòng các bảng đã chọn")
-    desc_df = describe_tables(conn, tables=selected_tables)
-    st.dataframe(desc_df, width="stretch", hide_index=True)
+            st.subheader("Bảng mô tả chi tiết cấu trúc & số dòng các bảng đã chọn")
+            desc_df = describe_tables(conn, tables=selected_tables)
+            st.dataframe(desc_df, width="stretch", hide_index=True)
 
-    with st.expander("Xem mã DOT (Graphviz)"):
-        st.code(dot_code, language="dot")
-        st.download_button(
-            "Tải file sơ đồ (.dot)",
-            data=dot_code.encode("utf-8"),
-            file_name="star_schema.dot",
-            mime="text/vnd.graphviz",
-        )
+            with st.expander("Xem mã DOT (Graphviz)"):
+                st.code(dot_code, language="dot")
+                st.download_button(
+                    "Tải file sơ đồ (.dot)",
+                    data=dot_code.encode("utf-8"),
+                    file_name="star_schema.dot",
+                    mime="text/vnd.graphviz",
+                )
+
+    with tab_sql:
+        _render_sql_query_tab(conn)
 
 
 # ======================================================================
